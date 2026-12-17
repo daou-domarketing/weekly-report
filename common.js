@@ -30,13 +30,13 @@ async function apiLocal(q) {
 // 비밀번호: 기기마다 처음 한 번 묻고 이 브라우저에 기억한다
 async function api(body, retry) {
   if (!API.startsWith('https')) return apiLocal(body);
-  let pw = localStorage.getItem('wr_pw');
-  if (!pw) { pw = prompt('주간보고 비밀번호'); if (!pw) throw new Error('비밀번호가 필요합니다'); localStorage.setItem('wr_pw', pw); }
+  let pw = localStorage.getItem('do_pw');
+  if (!pw) { pw = prompt('DO마케팅 페이지 비밀번호'); if (!pw) throw new Error('비밀번호가 필요합니다'); localStorage.setItem('do_pw', pw); }
   const r = await fetch(API, {
     method: 'POST', credentials: 'omit', redirect: 'follow',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, pw })
   }).then(r => r.json());
-  if (r.auth && !retry) { localStorage.removeItem('wr_pw'); alert(r.error); return api(body, true); }
+  if (r.auth && !retry) { localStorage.removeItem('do_pw'); alert(r.error); return api(body, true); }
   if (r.auth) throw new Error(r.error);
   return r;
 }
