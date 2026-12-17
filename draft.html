@@ -1,0 +1,31 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>이번 주 보고 만들기 · 주간보고</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css">
+<script src="common.js"></script>
+<style>body{font-family:'Pretendard','맑은 고딕',sans-serif}</style>
+</head><body><div class="page"><div id="nav"></div><div class="page-wrapper"><div class="container-xl py-3">
+<div class="page-header mb-3 d-flex align-items-center gap-2 flex-wrap">
+ <h2 class="page-title me-auto" id="ttl">이번 주 보고 만들기</h2>
+ <button class="btn btn-primary" id="fin">확정하고 지난 보고에 보관</button>
+</div>
+<div class="alert alert-info py-2">목요일에 Claude가 「이번 주 할 일」을 읽고 이 초안을 채웁니다. 칸을 직접 고치면 자동 저장됩니다. 다 되면 칸마다 「HTML 복사」 → 다우오피스 보고에 붙여넣기.</div>
+<div class="card"><div class="card-body" id="rep">불러오는 중…</div></div>
+<script>
+document.head.insertAdjacentHTML('beforeend','<style>'+REPORT_CSS+'</style>');
+nav('draft.html');
+(async()=>{const d=Store('draft',status);let r=await d.load();
+ if(!r){r={date:'',title:'',sections:{}};d.data=r}
+ document.getElementById('ttl').textContent='이번 주 보고 만들기'+(r.title?' · '+r.title:'');
+ renderReport(document.getElementById('rep'),r,{editable:true,copy:true,onEdit:d.later});
+ document.getElementById('fin').onclick=async()=>{
+  if(!r.date){alert('초안에 날짜가 없습니다.');return}
+  if(!confirm(r.title+'\n이 내용을 「지난 보고」에 보관하고 「최신 보고」로 올릴까요?'))return;
+  if(d.dirty)await d.save();
+  const a=Store('archive',status);const list=(await a.load())||[];
+  const i=list.findIndex(x=>x.date===r.date);const copy=JSON.parse(JSON.stringify(r));
+  if(i>=0)list[i]=copy;else list.push(copy);
+  list.sort((x,y)=>y.date.localeCompare(x.date));a.data=list;
+  if(await a.save())location.href='index.html';
+ };})().catch(e=>status('오류: '+e.message));
+</script>
+</div></div></div></body></html>

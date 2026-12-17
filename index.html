@@ -1,0 +1,17 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>최신 보고 · 주간보고</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css">
+<script src="common.js"></script>
+<style>body{font-family:'Pretendard','맑은 고딕',sans-serif}</style>
+</head><body><div class="page"><div id="nav"></div><div class="page-wrapper"><div class="container-xl py-3">
+<div class="page-header mb-3"><h2 class="page-title" id="ttl">최신 보고</h2></div>
+<div class="card"><div class="card-body" id="rep">불러오는 중…</div></div>
+<script>
+document.head.insertAdjacentHTML('beforeend','<style>'+REPORT_CSS+'</style>');
+nav('index.html');
+(async()=>{const s=Store('archive',status);const a=(await s.load())||[];
+ if(!a.length){document.getElementById('rep').textContent='보관된 보고가 없습니다.';return}
+ const r=a[0];document.getElementById('ttl').textContent='최신 보고 · '+r.title;
+ renderReport(document.getElementById('rep'),r,{copy:true});})().catch(e=>status('오류: '+e.message));
+</script>
+</div></div></div></body></html>

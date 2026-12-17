@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>지난 보고 · 주간보고</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css">
+<script src="common.js"></script>
+<style>body{font-family:'Pretendard','맑은 고딕',sans-serif}</style>
+</head><body><div class="page"><div id="nav"></div><div class="page-wrapper"><div class="container-xl py-3">
+<div class="page-header mb-3"><h2 class="page-title">지난 보고</h2></div>
+<div class="row g-3"><div class="col-md-3"><div class="list-group" id="list">불러오는 중…</div></div>
+<div class="col-md-9"><div class="card"><div class="card-body" id="rep"><span class="text-secondary">왼쪽에서 회차를 고르세요.</span></div></div></div></div>
+<script>
+document.head.insertAdjacentHTML('beforeend','<style>'+REPORT_CSS+'</style>');
+nav('archive.html');
+(async()=>{const s=Store('archive',status);const a=(await s.load())||[];const L=document.getElementById('list');
+ if(!a.length){L.textContent='보관된 보고가 없습니다.';return}
+ L.innerHTML=a.map((r,i)=>`<a href="#" class="list-group-item list-group-item-action" data-i="${i}">${esc(r.title)}</a>`).join('');
+ const show=i=>{L.querySelectorAll('a').forEach(x=>x.classList.toggle('active',+x.dataset.i===i));renderReport(document.getElementById('rep'),a[i],{copy:true})};
+ L.onclick=e=>{const x=e.target.closest('a');if(!x)return;e.preventDefault();show(+x.dataset.i)};
+ show(0);})().catch(e=>status('오류: '+e.message));
+</script>
+</div></div></div></body></html>
