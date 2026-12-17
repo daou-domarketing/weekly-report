@@ -41,9 +41,16 @@ function doPost(e) {
   let out;
   try {
     const q = JSON.parse(e.postData.contents || '{}');
+    const pw = PropertiesService.getScriptProperties().getProperty('PASSWORD');
+    if (!pw || String(q.pw || '') !== pw) {
+      out = { ok: false, auth: true, error: pw ? '비밀번호가 틀립니다' : '비밀번호가 아직 설정되지 않았습니다' };
+      return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+    }
     if (q.action === 'load') out = load_(q.key);
     else if (q.action === 'save') out = save_(q.key, String(q.data || ''), q.baseVersion, !!q.force);
     else out = { ok: false, error: 'unknown action' };
   } catch (err) { out = { ok: false, error: String(err) }; }
   return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
 }
+// 처음 한 번 편집기에서 실행해 권한 허용 + 시트 만들기
+function setup() { return book_().getUrl(); }

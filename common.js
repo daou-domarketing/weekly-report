@@ -1,5 +1,5 @@
 // 주간보고 사이트 공통: 저장 창구, 메뉴, 보고서 그리기
-const API = 'PASTE_EXEC_URL';
+const API = 'https://script.google.com/macros/s/AKfycby-5BLubUClRqeVPDh6l2Lh1Kmg7iE-OmqhGVTpnC1U5cJYMpXhbKJXdyH9TT-0yREgTg/exec';
 const SECS = [
   ['prev', '전주<br>주요<br>업무<br>(결과)'],
   ['cur', '금주<br>진행<br>업무'],
@@ -27,12 +27,18 @@ async function apiLocal(q) {
   localStorage.setItem(k, JSON.stringify({ data: q.data, version: cur.version + 1, savedAt: now }));
   return { ok: true, version: cur.version + 1, savedAt: now };
 }
-function api(body) {
+// 비밀번호: 기기마다 처음 한 번 묻고 이 브라우저에 기억한다
+async function api(body, retry) {
   if (!API.startsWith('https')) return apiLocal(body);
-  return fetch(API, {
+  let pw = localStorage.getItem('wr_pw');
+  if (!pw) { pw = prompt('주간보고 비밀번호'); if (!pw) throw new Error('비밀번호가 필요합니다'); localStorage.setItem('wr_pw', pw); }
+  const r = await fetch(API, {
     method: 'POST', credentials: 'omit', redirect: 'follow',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body)
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, pw })
   }).then(r => r.json());
+  if (r.auth && !retry) { localStorage.removeItem('wr_pw'); alert(r.error); return api(body, true); }
+  if (r.auth) throw new Error(r.error);
+  return r;
 }
 
 // key 하나를 불러오고 저장하는 상자. data는 JSON 값.
