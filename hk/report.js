@@ -276,6 +276,37 @@ function naverPost(href) {
   const m = /^\/([\w-]+)\/(\d{9,})/.exec(u.pathname), id = m ? m[1] : u.searchParams.get('blogId'), no = m ? m[2] : u.searchParams.get('logNo');
   const p = { daouapps: 'DN', daouofficehr: 'HN' }[String(id).toLowerCase()]; return p && no ? { p, url: `https://blog.naver.com/${id}/${no}` } : null;
 }
+const toDate = (t, today) => { t = String(t || '').trim(); const m = /(20\d\d)[.\-/년]\s*(\d{1,2})[.\-/월]\s*(\d{1,2})/.exec(t); return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : /^\d+\s*(초|분|시간)\s*전|^방금/.test(t) ? today : ''; };
+// 글 목록의 글자만 보고 제목·조회수·작성일(있으면 주소)을 읽는다. 표 모양이 달라도 순서는 같다
+function listText(text, today) {
+  const out = []; let title = '', views = null, url = '';
+  for (const raw of String(text || '').split(/[\t\r\n]+/)) {
+    const t = raw.replace(/\s+/g, ' ').trim(); if (!t || /^[(\[]\d+[)\]]$/.test(t)) continue;
+    if (okUrl(t)) { if (title) url = t; else if (out.length && !out[out.length - 1].url) out[out.length - 1].url = t; continue; }
+    const m = /^(?:(.*?)\s+)??(?:([\d,]+)\s+)?(20\d\d\.\s*\d{1,2}\.\s*\d{1,2}\.?|\d+\s*(?:초|분|시간)\s*전|방금\s*전?)$/.exec(t);
+    if (m) {
+      if (m[1]) { title = m[1]; views = null; url = ''; } if (m[2]) views = numOf(m[2]);
+      title = title.replace(/\s*[(\[]\d+[)\]]$/, '');
+      if (title && views !== null) out.push({ title, views, date: toDate(m[3], today), url });
+      title = ''; views = null; url = '';
+    } else if (/^[\d,]+$/.test(t) && title) views = numOf(t);
+    else if (!/^(글 제목|조회수|작성일|공지|목록닫기|목록열기)$/.test(t)) { title = t; views = null; url = ''; }
+  }
+  return out;
+}
+// 제목·주소·작성일·조회수 칸이 있는 표(엑셀·CSV·JSON). 칸 순서와 이름은 조금 달라도 된다
+function listRows(rows, today) {
+  rows = rows.map(r => r.map(c => String(c ?? '').trim()));
+  const H = { title: /제목|title/i, url: /주소|링크|url|link/i, date: /작성|날짜|발행|date/i, views: /조회|view/i }, find = (r, x) => r.findIndex(c => c.length < 20 && x.test(c));
+  const h = rows.findIndex(r => find(r, H.title) >= 0 && find(r, H.url) >= 0); if (h < 0) return [];
+  const i = Object.fromEntries(Object.entries(H).map(([k, x]) => [k, find(rows[h], x)]));
+  return rows.slice(h + 1).filter(r => r[i.title]).map(r => ({ title: r[i.title], url: r[i.url] || '', date: i.date < 0 ? '' : toDate(r[i.date], today), views: i.views < 0 ? null : numOf(r[i.views]) }));
+}
+function csv(t) {
+  t = t.replace(/^\uFEFF/, ''); const d = (t.split('\n')[0].match(/\t/g) || []).length ? '\t' : ',', out = [[]]; let c = '', q = false;
+  for (let i = 0; i < t.length; i++) { const x = t[i]; if (q) { if (x === '"') { if (t[i + 1] === '"') { c += x; i++; } else q = false; } else c += x; } else if (x === '"' && !c) q = true; else if (x === d) { out[out.length - 1].push(c); c = ''; } else if (x === '\n') { out[out.length - 1].push(c.replace(/\r$/, '')); c = ''; out.push([]); } else c += x; }
+  out[out.length - 1].push(c.replace(/\r$/, '')); return out;
+}
 function totalFacts(totals, date) {
   const b = addDays(monday(date), -7), a = addDays(b, -7);
   return [['DN', '다우오피스 네이버 블로그'], ['HN', '다우오피스HR 네이버 블로그']].map(([k, n]) => {
@@ -283,6 +314,6 @@ function totalFacts(totals, date) {
     const p = (y - x) / x * 100; return `-${n} 전체 주간 조회수: ${x.toLocaleString()}회→${y.toLocaleString()}회, ${p > 0 ? '+' : ''}${p.toFixed(1).replace(/\.0$/, '')}%`;
   }).filter(Boolean);
 }
-const api = { sim, range, candidates, fillUrls, naverPost, readStats, fillViews, totalFacts, TYPES, PLACES, clone, uid, esc, place, pullDate, parseQuick, blankWeek, nextWeek, compare, facts, render, check, addDays, short };
+const api = { listText, listRows, csv, sim, range, candidates, fillUrls, naverPost, readStats, fillViews, totalFacts, TYPES, PLACES, clone, uid, esc, place, pullDate, parseQuick, blankWeek, nextWeek, compare, facts, render, check, addDays, short };
 if (typeof module !== 'undefined') module.exports = api; else root.R = api;
 })(this);
