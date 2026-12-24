@@ -1,0 +1,22 @@
+name: 인블로그 새 글 모으기
+on:
+  schedule:
+    - cron: '20 22,0,2,4,6,8 * * 0-5'   # 한국 시각 월~금(아침 7시부터) 두 시간마다
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: posts
+jobs:
+  posts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node hk/collect.mjs
+      - run: |
+          git add hk/posts.json
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "인블로그 새 글 목록 갱신"
+          git pull --rebase && git push

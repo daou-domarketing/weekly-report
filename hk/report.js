@@ -234,6 +234,48 @@ function fillViews(posts, stats, blog) {
   }
   return r;
 }
+// 제목이 얼마나 비슷한지(0~1). 네이버와 인블로그는 같은 글도 제목이 조금씩 다르다.
+function sim(a, b) {
+  a = norm(a); b = norm(b); if (!a || !b) return 0; if (a === b) return 1;
+  const g = s => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
+  const A = g(a), B = g(b); let n = 0; A.forEach((v, k) => n += Math.min(v, B.get(k) || 0));
+  return 2 * n / Math.max(1, a.length + b.length - 2);
+}
+const slug = u => { try { return decodeURI(new URL(u).pathname).split('/').filter(Boolean).pop() || ''; } catch (e) { return ''; } };
+const same = (x, y) => sim(x.title, y.title) >= .5 || (x.p !== y.p && /I$/.test(x.p) && /I$/.test(y.p) && slug(x.url) === slug(y.url));
+const range = (date, k) => { const m = addDays(monday(date), k === 'prev' ? -7 : 0); return [m, addDays(m, 6)]; };
+// 그 주에 올라온 글 중 보고에 아직 없는 것. 같은 글은 한 줄로 묶는다.
+function candidates(w, k, feed) {
+  const [a, b] = range(w.date, k), have = w[k].posts, urls = new Set(have.flatMap(p => p.links.map(l => l.url))), out = [];
+  for (const x of feed.filter(x => x.date >= a && x.date <= b).sort((x, y) => x.date.localeCompare(y.date))) {
+    if (urls.has(x.url) || have.some(p => sim(p.title, x.title) >= .5)) continue;
+    const g = out.find(g => !g.some(y => y.p === x.p) && g.some(y => same(x, y))); g ? g.push(x) : out.push([x]);
+  }
+  return out.map(g => {
+    const o = ['DN', 'DI', 'HN', 'HI']; g.sort((x, y) => o.indexOf(x.p) - o.indexOf(y.p));
+    const only = g.length === 1 && g[0].p === 'DN', type = g.some(x => x.cat === '언론보도') ? 'press' : only && guess(g[0].title, []) === 'viral' ? 'move' : guess(g[0].title, []);
+    return { id: uid(), type, head: '', title: (type === 'move' && !/^\(?이관\)/.test(g[0].title) ? '(이관) ' : '') + g[0].title, date: g.map(x => x.date).sort()[0], plan: false,
+      links: g.map(x => ({ p: x.p, url: x.url, views: k === 'prev' && x.views != null ? String(x.views) : '', react: '' })) };
+  });
+}
+// 이미 적은 글의 빈 주소(그리고 전주면 조회수)를 목록에서 찾아 채운다. 후보가 하나로 정해질 때만.
+function fillUrls(w, k, feed) {
+  const done = [];
+  for (const p of w[k].posts) for (const l of p.links) {
+    if (!okUrl(l.url)) {
+      const c = feed.filter(x => x.p === l.p && p.date && Math.abs(D(x.date) - D(p.date)) <= 14 * 864e5).map(x => [sim(x.title, p.title), x]).filter(x => x[0] >= .5).sort((x, y) => y[0] - x[0]);
+      if (c.length && (c.length === 1 || c[0][0] - c[1][0] >= .15)) { l.url = c[0][1].url; done.push({ title: p.title, to: c[0][1].title, p: l.p }); }
+    }
+    const f = feed.find(x => x.url === l.url); if (k === 'prev' && f && f.views != null) l.views = String(f.views);
+  }
+  return done;
+}
+// 네이버 블로그 글 주소 → 누구 블로그의 몇 번 글인지
+function naverPost(href) {
+  let u; try { u = new URL(href); } catch (e) { return null; } if (!/(^|\.)blog\.naver\.com$/.test(u.hostname)) return null;
+  const m = /^\/([\w-]+)\/(\d{9,})/.exec(u.pathname), id = m ? m[1] : u.searchParams.get('blogId'), no = m ? m[2] : u.searchParams.get('logNo');
+  const p = { daouapps: 'DN', daouofficehr: 'HN' }[String(id).toLowerCase()]; return p && no ? { p, url: `https://blog.naver.com/${id}/${no}` } : null;
+}
 function totalFacts(totals, date) {
   const b = addDays(monday(date), -7), a = addDays(b, -7);
   return [['DN', '다우오피스 네이버 블로그'], ['HN', '다우오피스HR 네이버 블로그']].map(([k, n]) => {
@@ -241,6 +283,6 @@ function totalFacts(totals, date) {
     const p = (y - x) / x * 100; return `-${n} 전체 주간 조회수: ${x.toLocaleString()}회→${y.toLocaleString()}회, ${p > 0 ? '+' : ''}${p.toFixed(1).replace(/\.0$/, '')}%`;
   }).filter(Boolean);
 }
-const api = { readStats, fillViews, totalFacts, TYPES, PLACES, clone, uid, esc, place, pullDate, parseQuick, blankWeek, nextWeek, compare, facts, render, check, addDays, short };
+const api = { sim, range, candidates, fillUrls, naverPost, readStats, fillViews, totalFacts, TYPES, PLACES, clone, uid, esc, place, pullDate, parseQuick, blankWeek, nextWeek, compare, facts, render, check, addDays, short };
 if (typeof module !== 'undefined') module.exports = api; else root.R = api;
 })(this);

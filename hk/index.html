@@ -6,7 +6,7 @@
 window.WR_LOCAL = location.protocol === 'file:' || location.hostname === 'localhost';
 window.WR_PW = 'do_pw_hk';
 </script>
-<script src="../common.js?v=2"></script><script src="report.js"></script><script src="xlsx.js"></script>
+<script src="../common.js?v=2"></script><script src="report.js?v=2"></script><script src="xlsx.js"></script>
 <style>
 body{font-family:'Pretendard','맑은 고딕',sans-serif}
 .post{border-top:1px solid #e6e8eb;padding:12px 0}.post:first-child{border-top:0}
@@ -29,11 +29,25 @@ body{font-family:'Pretendard','맑은 고딕',sans-serif}
 <script>
 document.head.insertAdjacentHTML('beforeend','<style>'+REPORT_CSS+'</style>');
 const $=id=>document.getElementById(id),TABS=[['cur','금주 기록'],['prev','전주 결과'],['next','차주 예정'],['out','보고 확인·복사']];
-let S,DB,wi=0,tab='cur',sblog='DN',smsg='';
+let FEED=[],feedMsg='',S,DB,wi=0,tab='cur',sblog='DN',smsg='';
 function useStats(rows,name){const s=R.readStats(rows),b=sblog==='DN'?'다우오피스':'다우오피스HR';
  if(s.kind==='total'){const n=Object.keys(s.weeks).length;if(!n)return name+': 주간 자료가 아닙니다. 통계에서 「주간」으로 받아 주세요.';DB.totals=DB.totals||{};DB.totals[sblog]={...DB.totals[sblog],...s.weeks};return `${name}: ${b} 주간 전체 조회수 ${n}주치를 넣었습니다. 글별 조회수는 이 파일에 없습니다.`}
  if(s.kind==='posts'){const f=R.fillViews(W().prev.posts,s.posts,sblog);return `${name}: ${b} 글 ${f.filled.length}개의 조회수를 채웠습니다.`+(f.missed.length?' 못 찾은 글: '+f.missed.join(' / '):'')}
  return name+': 조회수 표를 찾지 못했습니다.'}
+// 자동으로 모아 둔 인블로그 글 + 붙여넣은 네이버 목록
+const feed=()=>FEED.concat(DB.naver||[]);
+async function loadFeed(){try{const r=await fetch(window.WR_LOCAL&&location.protocol!=='file:'?'posts.json':'https://raw.githubusercontent.com/daou-domarketing/weekly-report/main/hk/posts.json',{cache:'no-cache'});if(!r.ok)throw 0;FEED=await r.json()}catch(e){feedMsg='인블로그 글 목록을 불러오지 못했습니다. 새로고침해 주세요.'}}
+// 네이버 블로그의 글 목록을 드래그해 복사한 것(HTML)에서 제목·주소·날짜·조회수를 읽는다
+function readNaver(html){const doc=new DOMParser().parseFromString(html,'text/html'),by={};
+ doc.querySelectorAll('a[href]').forEach(a=>{const n=R.naverPost(a.getAttribute('href').replace(/^\/\//,'https://').replace(/^\/(?=\w)/,'https://blog.naver.com/'));if(!n)return;const t=a.textContent.replace(/\s+/g,' ').trim(),row=a.closest('tr,li')||a.parentElement;
+  const x=by[n.url]=by[n.url]||{...n,title:'',date:'',cat:''};if(t.length>x.title.length&&!/^[\d.,\s]+$/.test(t))x.title=t;
+  const txt=row.textContent,d=/(20\d\d)\.\s*(\d{1,2})\.\s*(\d{1,2})/.exec(txt);if(d)x.date=d[1]+'-'+d[2].padStart(2,'0')+'-'+d[3].padStart(2,'0');else if(/\d+\s*(분|시간|초)\s*전|방금/.test(txt))x.date=localDate();
+  const v=[...row.querySelectorAll('td,span,div')].filter(c=>!c.querySelector('a,td,span,div')).map(c=>c.textContent.trim()).find(c=>/^[\d,]+$/.test(c));if(v)x.views=+v.replace(/,/g,'')});
+ return Object.values(by).filter(x=>x.title&&x.date)}
+function feedCard(k){const w=W(),[a,b]=R.range(w.date,k),c=R.candidates(w,k,feed()),empty=w[k].posts.some(p=>p.links.some(l=>l.p!=='IG'&&!/^https?:/.test(l.url)));window.CAND=c;
+ return card(`${k==='prev'?'지난주':'이번 주'} 올라온 글 (${R.short(a)}~${R.short(b)})`,(c.map((x,i)=>`<label class="form-check mb-1"><input class="form-check-input" type="checkbox" data-cand="${i}"><span class="form-check-label"><b>${esc(x.title)}</b> <span class="text-secondary">${R.short(x.date)} · ${R.TYPES[x.type].name} · ${x.links.map(l=>R.PLACES[l.p]).join(', ')}</span></span></label>`).join('')||'<div class="text-secondary">보고에 없는 새 글이 없습니다.</div>')
+  +`<div class="grid mt-2">${c.length?'<button class="btn btn-primary" id="cadd">고른 글 넣기</button>':''}${empty?'<button class="btn" id="cfill">빈 주소 찾아 채우기</button>':''}</div>
+  <textarea class="form-control mt-3" id="nav-paste" style="min-height:44px" placeholder="네이버 글도 넣으려면: 네이버 블로그 글 목록을 드래그해 복사(Ctrl+C)하고 여기를 눌러 붙여넣기(Ctrl+V)"></textarea><div class="mt-2 small" style="white-space:pre-line">${esc(feedMsg)}</div>`)}
 async function useFiles(fs){const m=[];for(const f of fs){try{m.push(useStats(await readXlsx(await f.arrayBuffer()),f.name))}catch(e){m.push(f.name+': 엑셀(.xlsx)로 읽지 못했습니다.')}}smsg=m.join('\n');edited(1)}
 const W=()=>DB.weeks[wi],Before=()=>DB.weeks[wi+1];
 const localDate=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
@@ -63,6 +77,7 @@ function draw(){
  let h='';
  if(k!=='prev')h+=card('빠르게 넣기',`<textarea class="form-control" id="quick" placeholder="제목과 글 주소를 줄마다 붙여넣으세요. 주소가 있으면 게시글, 없으면 기타 업무로 들어갑니다.&#10;예) 연말 인사말 모음&#10;https://blog.naver.com/daouapps/…&#10;예) 비교자료 수정 (12.24 예정)"></textarea>
   <div class="grid mt-2"><select class="form-select w-type" id="qtype" aria-label="종류"><option value="">종류 자동</option><option value="other">기타 업무</option>${Object.entries(R.TYPES).map(([v,x])=>`<option value="${v}">${x.name}</option>`).join('')}</select><button class="btn btn-primary" id="qadd">넣기</button></div>`);
+ if(k!=='next')h+=feedCard(k);
  if(k==='prev')h+=card('네이버 통계로 조회수 채우기',`<div class="grid"><select class="form-select w-type" id="sblog" aria-label="어느 블로그 통계"><option value="DN"${sblog==='DN'?' selected':''}>다우오피스 블로그</option><option value="HN"${sblog==='HN'?' selected':''}>다우오피스HR 블로그</option></select>
   <textarea class="form-control grow" id="stat" placeholder="통계 엑셀을 여기에 끌어다 놓거나, 조회수 순위 표를 복사해 붙여넣으세요" style="min-height:60px"></textarea><button class="btn" id="spick">엑셀 고르기</button><input type="file" id="sfile" accept=".xlsx" multiple hidden></div><div class="mt-2 small" id="smsg">${esc(smsg)}</div>`);
  if(k!=='next'||p.posts.length)h+=card(k==='prev'?'게시글 · 조회수만 채우면 됩니다':'게시글',p.posts.map((x,i)=>postRow(k,x,i)).join('')||'<span class="text-secondary">아직 없습니다.</span>',`<button class="btn btn-sm" data-addpost="${k}">+ 게시글</button>`);
@@ -78,6 +93,10 @@ function edited(re){S.later();re?draw():drawTabs()}
 document.addEventListener('input',e=>{const el=e.target;if(!el.dataset.p||el.tagName==='SELECT'||el.type==='checkbox')return;const[o,f]=at(el.dataset.p);o[f]=el.value;
  if(/\.url$/.test(el.dataset.p)&&/^https?:/.test(el.value)){const p=R.place(el.value.trim());o.url=el.value.trim();if(p!=='ET'){o.p=p;const s=el.closest('.grid').querySelector('select');if(s)s.value=p}}
  if(el.matches('.need')&&el.value)el.classList.remove('need');edited()});
+document.addEventListener('paste',e=>{if(e.target.id!=='nav-paste')return;e.preventDefault();const l=readNaver(e.clipboardData.getData('text/html'));
+ if(!l.length){feedMsg='네이버 글을 찾지 못했습니다. 제목과 날짜가 함께 보이는 글 목록을 드래그해 주세요.';draw();return}
+ const m=new Map((DB.naver||[]).map(x=>[x.url,x]));l.forEach(x=>m.set(x.url,x));DB.naver=[...m.values()].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,200);
+ const f=R.fillUrls(W(),tab,DB.naver);feedMsg=`네이버 글 ${l.length}개를 읽었습니다.`+(f.length?` 빈 주소 ${f.length}곳을 채웠습니다.`:'');edited(1)});
 document.addEventListener('paste',e=>{if(e.target.id!=='stat')return;const t=e.clipboardData.getData('text/plain');if(!t.includes('\t'))return;e.preventDefault();smsg=useStats(t.split(/\r?\n/).map(x=>x.split('\t')),'붙여넣은 표');edited(1)});
 document.addEventListener('dragover',e=>{if(tab==='prev'&&e.dataTransfer.types.includes('Files'))e.preventDefault()});
 document.addEventListener('drop',e=>{if(tab!=='prev'||!e.dataTransfer.files.length)return;e.preventDefault();useFiles([...e.dataTransfer.files])});
@@ -96,12 +115,14 @@ document.addEventListener('click',async e=>{const b=e.target.closest('button,[da
  else if(d.addfixed){w[d.addfixed].fixed.push('');edited(1)}
  else if(d.fact){w.prev.insight=(w.prev.insight.trim()+'\n'+d.fact).trim();edited(1)}
  else if(b.id==='qadd'){const t=$('quick').value;if(!t.trim())return;const r=R.parseQuick(t,localDate(),$('qtype').value);if(tab==='next')r.other.forEach(o=>o.plan=true);w[tab].posts.push(...r.posts);w[tab].other.push(...r.other);edited(1)}
+ else if(b.id==='cadd'){const p=[...document.querySelectorAll('[data-cand]:checked')].map(x=>window.CAND[+x.dataset.cand]);if(!p.length)return;w[tab].posts.push(...p);feedMsg=p.length+'개를 넣었습니다.';edited(1)}
+ else if(b.id==='cfill'){const f=R.fillUrls(w,tab,feed());feedMsg=f.length?'주소를 채웠습니다. 맞는 글인지 확인해 주세요.\n'+f.map(x=>`· ${x.title} ← ${x.to} (${R.PLACES[x.p]})`).join('\n'):'맞는 글을 찾지 못했습니다.';edited(1)}
  else if(b.id==='newWeek'){const last=DB.weeks[0],v=prompt('새 보고 날짜 (목요일)',thursday(R.addDays(last.date,1)>localDate()?R.addDays(last.date,1):localDate()));if(!v)return;
   if(!/^\d{4}-\d\d-\d\d$/.test(v)||isNaN(Date.parse(v))){alert('2026-12-31처럼 적어 주세요.');return}if(v<=last.date){alert('마지막 보고('+last.date+')보다 뒤 날짜여야 합니다.');return}
   DB.weeks.unshift(R.nextWeek(last,v));wi=0;tab='prev';smsg='';edited(1)}
  else if(b.id==='spick')$('sfile').click();
  else if(b.id==='exp'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:'application/json'}));a.download='주간보고_백업_'+localDate()+'.json';a.click()}
  else if(b.id==='imp')$('file').click()});
-(async()=>{$('local').hidden=!window.WR_LOCAL;S=Store('hk',status);DB=await S.load();if(!DB){const w=R.blankWeek(thursday(localDate()));DB={weeks:[w]}}S.data=DB;draw()})().catch(e=>{status('오류: '+e.message);$('body').textContent='불러오지 못했습니다. 새로고침해 주세요.'});
+(async()=>{$('local').hidden=!window.WR_LOCAL;S=Store('hk',status);DB=await S.load();if(!DB){const w=R.blankWeek(thursday(localDate()));DB={weeks:[w]}}S.data=DB;draw();await loadFeed();if(!document.activeElement?.matches('input,textarea'))draw()})().catch(e=>{status('오류: '+e.message);$('body').textContent='불러오지 못했습니다. 새로고침해 주세요.'});
 </script>
 </div></div></div></body></html>
