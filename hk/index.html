@@ -1,0 +1,107 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>주간보고 만들기</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css">
+<script>
+// 내 PC에서 파일로 열면 이 브라우저에만 저장(시험용), 사이트로 열면 저장 서버에 저장
+window.WR_LOCAL = location.protocol === 'file:' || location.hostname === 'localhost';
+window.WR_PW = 'do_pw_hk';
+</script>
+<script src="../common.js?v=2"></script><script src="report.js"></script><script src="xlsx.js"></script>
+<style>
+body{font-family:'Pretendard','맑은 고딕',sans-serif}
+.post{border-top:1px solid #e6e8eb;padding:12px 0}.post:first-child{border-top:0}
+.grid{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.grid .grow{flex:1;min-width:240px}
+.lk{margin:6px 0 0 16px}.w-num{width:90px!important}.w-date{width:150px!important}.w-type{width:210px!important}
+.need{border-color:#f59f00!important;background:#fff9db}
+.nav-tabs .nav-link{cursor:pointer;font-weight:600}.sub{margin-left:28px}
+#smsg{white-space:pre-line}textarea{field-sizing:content;min-height:76px}
+</style></head><body><div class="page"><div class="page-wrapper"><div class="container-xl py-3">
+<div class="page-header mb-3 d-flex flex-row align-items-center gap-2 flex-wrap">
+ <h2 class="page-title me-auto">주간보고 만들기</h2>
+ <span class="text-secondary small" id="saveStatus"></span>
+ <select class="form-select w-auto" id="week" aria-label="보고 회차"></select>
+ <button class="btn btn-primary" id="newWeek">새 주 시작</button>
+</div>
+<div class="alert alert-warning py-2" id="local" hidden>시험용 화면입니다. 내용은 이 브라우저에만 저장됩니다.</div>
+<ul class="nav nav-tabs mb-3" id="tabs"></ul>
+<div id="body">불러오는 중…</div>
+<div class="mt-4 text-secondary small"><button class="btn btn-sm" id="exp">백업 파일 받기</button> <button class="btn btn-sm" id="imp">백업 파일 불러오기</button><input type="file" id="file" accept=".json" hidden></div>
+<script>
+document.head.insertAdjacentHTML('beforeend','<style>'+REPORT_CSS+'</style>');
+const $=id=>document.getElementById(id),TABS=[['cur','금주 기록'],['prev','전주 결과'],['next','차주 예정'],['out','보고 확인·복사']];
+let S,DB,wi=0,tab='cur',sblog='DN',smsg='';
+function useStats(rows,name){const s=R.readStats(rows),b=sblog==='DN'?'다우오피스':'다우오피스HR';
+ if(s.kind==='total'){const n=Object.keys(s.weeks).length;if(!n)return name+': 주간 자료가 아닙니다. 통계에서 「주간」으로 받아 주세요.';DB.totals=DB.totals||{};DB.totals[sblog]={...DB.totals[sblog],...s.weeks};return `${name}: ${b} 주간 전체 조회수 ${n}주치를 넣었습니다. 글별 조회수는 이 파일에 없습니다.`}
+ if(s.kind==='posts'){const f=R.fillViews(W().prev.posts,s.posts,sblog);return `${name}: ${b} 글 ${f.filled.length}개의 조회수를 채웠습니다.`+(f.missed.length?' 못 찾은 글: '+f.missed.join(' / '):'')}
+ return name+': 조회수 표를 찾지 못했습니다.'}
+async function useFiles(fs){const m=[];for(const f of fs){try{m.push(useStats(await readXlsx(await f.arrayBuffer()),f.name))}catch(e){m.push(f.name+': 엑셀(.xlsx)로 읽지 못했습니다.')}}smsg=m.join('\n');edited(1)}
+const W=()=>DB.weeks[wi],Before=()=>DB.weeks[wi+1];
+const localDate=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const thursday=d=>{const k=new Date(d+'T00:00:00Z').getUTCDay();return R.addDays(d,(4-k+7)%7)};
+const at=path=>{const k=path.split('.');const f=k.pop();return[k.reduce((o,x)=>o[x],W()),f]};
+const inp=(p,v,ph,c='',t='text')=>`<input class="form-control ${c}" type="${t}" data-p="${p}" value="${esc(v)}" placeholder="${ph}" aria-label="${ph}">`;
+const chk=(p,v)=>`<label class="form-check m-0"><input class="form-check-input" type="checkbox" data-p="${p}"${v?' checked':''}><span class="form-check-label">예정</span></label>`;
+const del=p=>`<button class="btn btn-sm btn-ghost-danger" data-del="${p}" title="지우기">✕</button>`;
+const card=(t,h,a='')=>`<div class="card mb-3"><div class="card-header"><h3 class="card-title">${t}</h3><div class="card-actions">${a}</div></div><div class="card-body">${h}</div></div>`;
+function postRow(k,p,i){const b=`${k}.posts.${i}`,T=R.TYPES[p.type];
+ return `<div class="post"><div class="grid"><select class="form-select w-type" data-p="${b}.type" data-re aria-label="종류">${Object.entries(R.TYPES).map(([v,x])=>`<option value="${v}"${v===p.type?' selected':''}>${x.name}</option>`).join('')}</select>
+ <div class="grow">${inp(b+'.title',p.title,'글 제목')}</div>${inp(b+'.date',p.date,'발행일','w-date','date')}${chk(b+'.plan',p.plan)}${del(b)}</div>
+ ${p.type==='etc'?`<div class="lk">${inp(b+'.head',p.head,'기타 업무 제목 (예: 업데이트 공지) · 같은 제목끼리 한 표로 묶입니다')}</div>`:''}
+ ${p.links.map((l,j)=>{const q=`${b}.links.${j}`;return `<div class="grid lk"><select class="form-select" style="width:170px" data-p="${q}.p" aria-label="올린 곳">${Object.entries(R.PLACES).map(([v,x])=>`<option value="${v}"${v===l.p?' selected':''}>${x}</option>`).join('')}</select>
+ <div class="grow">${inp(q+'.url',l.url,'글 주소 붙여넣기',l.url?'':'need')}</div>${k==='prev'?inp(q+'.views',l.views,'조회수','w-num'+(l.views===''?' need':''))+(T.react?inp(q+'.react',l.react,'반응','w-num'):''):''}${del(q)}</div>`}).join('')}
+ <div class="lk"><button class="btn btn-sm btn-link px-0" data-addlink="${b}">+ 올린 곳</button></div></div>`}
+function otherRow(b,o,sub){return `<div class="grid mt-2${sub?' sub':''}">${sub?'-':''}<div class="grow">${inp(b+'.title',o.title,sub?'세부 내용':'한 일')}</div>${inp(b+'.date',o.date,'날짜','w-date','date')}${chk(b+'.plan',o.plan)}<div style="width:180px">${inp(b+'.note',o.note||'','덧붙임 (예: 답변 대기중)')}</div>${sub?'':`<button class="btn btn-sm" data-addsub="${b}">+ 세부</button>`}${del(b)}</div>`+(sub?'':o.subs.map((s,i)=>otherRow(`${b}.subs.${i}`,s,1)).join(''))}
+function drawTabs(){const c=R.check(W());$('tabs').innerHTML=TABS.map(([k,t])=>{const n=k==='out'?c.length:0;return `<li class="nav-item"><a class="nav-link${k===tab?' active':''}" data-tab="${k}">${t}${n?` <span class="badge bg-yellow text-yellow-fg ms-1">${n}</span>`:''}</a></li>`}).join('')}
+function draw(){
+ $('week').innerHTML=DB.weeks.map((w,i)=>`<option value="${i}"${i===wi?' selected':''}>${w.date} 보고</option>`).join('');drawTabs();
+ const w=W(),k=tab,p=w[k];
+ if(k==='out'){const c=R.check(w),r=R.render(w,Before());
+  $('body').innerHTML=(c.length?card('복사하기 전에 확인할 것 '+c.length+'개',c.map(x=>`<div><a href="#" data-tab="${x.tab}">${esc(x.m)}</a></div>`).join('')):'<div class="alert alert-success py-2">빠진 링크·조회수·날짜가 없습니다.</div>')
+   +card('이슈 · 휴가',`<div class="grid"><textarea class="form-control grow" data-p="issue" placeholder="이슈">${esc(w.issue)}</textarea><textarea class="form-control grow" data-p="etc" placeholder="휴가 및 인사관련">${esc(w.etc)}</textarea></div>`)
+   +`<div class="alert alert-info py-2">칸마다 「HTML 복사」 → 다우오피스 보고의 같은 칸 「HTML」 탭 → Ctrl+A → Ctrl+V → 「디자인」 탭에서 확인</div><div class="card"><div class="card-body" id="rep"></div></div>`;
+  renderReport($('rep'),{sections:r},{copy:true});return}
+ let h='';
+ if(k!=='prev')h+=card('빠르게 넣기',`<textarea class="form-control" id="quick" placeholder="제목과 글 주소를 줄마다 붙여넣으세요. 주소가 있으면 게시글, 없으면 기타 업무로 들어갑니다.&#10;예) 연말 인사말 모음&#10;https://blog.naver.com/daouapps/…&#10;예) 비교자료 수정 (12.24 예정)"></textarea>
+  <div class="grid mt-2"><select class="form-select w-type" id="qtype" aria-label="종류"><option value="">종류 자동</option><option value="other">기타 업무</option>${Object.entries(R.TYPES).map(([v,x])=>`<option value="${v}">${x.name}</option>`).join('')}</select><button class="btn btn-primary" id="qadd">넣기</button></div>`);
+ if(k==='prev')h+=card('네이버 통계로 조회수 채우기',`<div class="grid"><select class="form-select w-type" id="sblog" aria-label="어느 블로그 통계"><option value="DN"${sblog==='DN'?' selected':''}>다우오피스 블로그</option><option value="HN"${sblog==='HN'?' selected':''}>다우오피스HR 블로그</option></select>
+  <textarea class="form-control grow" id="stat" placeholder="통계 엑셀을 여기에 끌어다 놓거나, 조회수 순위 표를 복사해 붙여넣으세요" style="min-height:60px"></textarea><button class="btn" id="spick">엑셀 고르기</button><input type="file" id="sfile" accept=".xlsx" multiple hidden></div><div class="mt-2 small" id="smsg">${esc(smsg)}</div>`);
+ if(k!=='next'||p.posts.length)h+=card(k==='prev'?'게시글 · 조회수만 채우면 됩니다':'게시글',p.posts.map((x,i)=>postRow(k,x,i)).join('')||'<span class="text-secondary">아직 없습니다.</span>',`<button class="btn btn-sm" data-addpost="${k}">+ 게시글</button>`);
+ h+=card('기타 업무',p.other.map((o,i)=>otherRow(`${k}.other.${i}`,o)).join('')||'<span class="text-secondary">아직 없습니다.</span>',`<button class="btn btn-sm" data-addother="${k}">+ 기타 업무</button>`);
+ if(k==='prev'){const c=R.compare(w,Before()),f=R.totalFacts(DB.totals,w.date).concat(R.facts(w,Before()));
+  h+=card('인사이트 · 해결방안',`${f.length?`<div class="mb-2"><span class="text-secondary small">누르면 인사이트에 들어갑니다</span><br>${f.map(s=>`<button class="btn btn-sm mt-1 me-1" data-fact="${esc(s)}">${esc(s)}</button>`).join('')}</div>`:''}
+   <textarea class="form-control mb-2" data-p="prev.insight" placeholder="인사이트 (한 줄에 하나씩, 비우면 보고에서 빠집니다)">${esc(p.insight)}</textarea><textarea class="form-control" data-p="prev.fix" placeholder="해결방안 (한 줄에 하나씩, 비우면 보고에서 빠집니다)">${esc(p.fix)}</textarea>`);
+  h+=card('지난주와 조회수 비교표',c.length?`<label class="form-check"><input class="form-check-input" type="checkbox" data-p="prev.cmp"${p.cmp?' checked':''}><span class="form-check-label">보고에 넣기</span></label>${c.map(r=>`<div class="grid mt-1"><span style="width:380px">${r.name} ${r.x?r.x.v+'회('+r.x.n+'건)':'-'} → ${r.y?r.y.v+'회('+r.y.n+'건)':'-'} <b>${r.bad?'조회수 빈칸 있음':r.pct}</b></span><div class="grow">${inp('prev.cmpNote.'+r.k,p.cmpNote[r.k]||'','비고')}</div></div>`).join('')}`:'<span class="text-secondary">지난 회차가 쌓이면 자동으로 계산됩니다.</span>')}
+ h+=card(k==='next'?'고정 업무 · 매주 계획':'고정 업무',p.fixed.map((s,i)=>`<div class="grid mt-1"><div class="grow">${inp(`${k}.fixed.${i}`,s,'고정 업무 (- 로 시작하면 번호 없이 들어갑니다)')}</div>${del(`${k}.fixed.${i}`)}</div>`).join(''),`<button class="btn btn-sm" data-addfixed="${k}">+ 줄</button>`);
+ $('body').innerHTML=h;
+}
+function edited(re){S.later();re?draw():drawTabs()}
+document.addEventListener('input',e=>{const el=e.target;if(!el.dataset.p||el.tagName==='SELECT'||el.type==='checkbox')return;const[o,f]=at(el.dataset.p);o[f]=el.value;
+ if(/\.url$/.test(el.dataset.p)&&/^https?:/.test(el.value)){const p=R.place(el.value.trim());o.url=el.value.trim();if(p!=='ET'){o.p=p;const s=el.closest('.grid').querySelector('select');if(s)s.value=p}}
+ if(el.matches('.need')&&el.value)el.classList.remove('need');edited()});
+document.addEventListener('paste',e=>{if(e.target.id!=='stat')return;const t=e.clipboardData.getData('text/plain');if(!t.includes('\t'))return;e.preventDefault();smsg=useStats(t.split(/\r?\n/).map(x=>x.split('\t')),'붙여넣은 표');edited(1)});
+document.addEventListener('dragover',e=>{if(tab==='prev'&&e.dataTransfer.types.includes('Files'))e.preventDefault()});
+document.addEventListener('drop',e=>{if(tab!=='prev'||!e.dataTransfer.files.length)return;e.preventDefault();useFiles([...e.dataTransfer.files])});
+document.addEventListener('change',e=>{const el=e.target;if(el.id==='week'){wi=+el.value;draw();return}
+ if(el.id==='sblog'){sblog=el.value;return}
+ if(el.id==='sfile'){useFiles([...el.files]);return}
+ if(el.id==='file'){const f=el.files[0];el.value='';if(!f)return;f.text().then(t=>{const d=JSON.parse(t);if(!Array.isArray(d.weeks)||!d.weeks.length)throw new Error();if(!confirm(`백업의 ${d.weeks.length}회차로 지금 내용을 모두 바꿀까요?`))return;S.data=DB=d;wi=0;edited(1)}).catch(()=>alert('주간보고 백업 파일이 아닙니다.'));return}
+ if(!el.dataset.p)return;if(el.tagName==='SELECT'||el.type==='checkbox'){const[o,f]=at(el.dataset.p);o[f]=el.type==='checkbox'?el.checked:el.value;edited('re'in el.dataset)}});
+document.addEventListener('click',async e=>{const b=e.target.closest('button,[data-tab]');if(!b||!DB)return;const d=b.dataset,w=W();
+ if(d.tab){e.preventDefault();tab=d.tab;draw();scrollTo(0,0)}
+ else if(d.del){const[o,f]=at(d.del),x=o[f];if((x.title||x.url||(typeof x==='string'&&x))&&!confirm('지울까요?'))return;o.splice(+f,1);edited(1)}
+ else if(d.addpost){w[d.addpost].posts.push({id:R.uid(),type:'viral',head:'',title:'',date:localDate(),plan:false,links:R.TYPES.viral.links.map(p=>({p,url:'',views:'',react:''}))});edited(1)}
+ else if(d.addlink){const[o,f]=at(d.addlink);o[f].links.push({p:'DN',url:'',views:'',react:''});edited(1)}
+ else if(d.addother){w[d.addother].other.push({id:R.uid(),title:'',date:'',plan:d.addother==='next',note:'',subs:[]});edited(1)}
+ else if(d.addsub){const[o,f]=at(d.addsub);o[f].subs.push({id:R.uid(),title:'',date:'',plan:false,note:''});edited(1)}
+ else if(d.addfixed){w[d.addfixed].fixed.push('');edited(1)}
+ else if(d.fact){w.prev.insight=(w.prev.insight.trim()+'\n'+d.fact).trim();edited(1)}
+ else if(b.id==='qadd'){const t=$('quick').value;if(!t.trim())return;const r=R.parseQuick(t,localDate(),$('qtype').value);if(tab==='next')r.other.forEach(o=>o.plan=true);w[tab].posts.push(...r.posts);w[tab].other.push(...r.other);edited(1)}
+ else if(b.id==='newWeek'){const last=DB.weeks[0],v=prompt('새 보고 날짜 (목요일)',thursday(R.addDays(last.date,1)>localDate()?R.addDays(last.date,1):localDate()));if(!v)return;
+  if(!/^\d{4}-\d\d-\d\d$/.test(v)||isNaN(Date.parse(v))){alert('2026-12-31처럼 적어 주세요.');return}if(v<=last.date){alert('마지막 보고('+last.date+')보다 뒤 날짜여야 합니다.');return}
+  DB.weeks.unshift(R.nextWeek(last,v));wi=0;tab='prev';smsg='';edited(1)}
+ else if(b.id==='spick')$('sfile').click();
+ else if(b.id==='exp'){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(DB,null,1)],{type:'application/json'}));a.download='주간보고_백업_'+localDate()+'.json';a.click()}
+ else if(b.id==='imp')$('file').click()});
+(async()=>{$('local').hidden=!window.WR_LOCAL;S=Store('hk',status);DB=await S.load();if(!DB){const w=R.blankWeek(thursday(localDate()));DB={weeks:[w]}}S.data=DB;draw()})().catch(e=>{status('오류: '+e.message);$('body').textContent='불러오지 못했습니다. 새로고침해 주세요.'});
+</script>
+</div></div></div></body></html>

@@ -1,7 +1,9 @@
 // 주간보고 - 저장 서버
 // 시트 「주간보고_저장소」 안에 칸(key)마다 탭을 하나씩 만든다: todo, draft, archive
 const CHUNK = 40000;
-const KEYS = ['todo', 'draft', 'archive'];
+const KEYS = ['todo', 'draft', 'archive', 'hk'];
+// 칸마다 쓰는 비밀번호 이름(스크립트 속성). 없으면 PASSWORD
+const PW_OF = { hk: 'PASSWORD_HK' };
 
 function book_() {
   const props = PropertiesService.getScriptProperties();
@@ -41,7 +43,7 @@ function doPost(e) {
   let out;
   try {
     const q = JSON.parse(e.postData.contents || '{}');
-    const pw = PropertiesService.getScriptProperties().getProperty('PASSWORD');
+    const pw = PropertiesService.getScriptProperties().getProperty(PW_OF[q.key] || 'PASSWORD');
     if (!pw || String(q.pw || '') !== pw) {
       out = { ok: false, auth: true, error: pw ? '비밀번호가 틀립니다' : '비밀번호가 아직 설정되지 않았습니다' };
       return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
