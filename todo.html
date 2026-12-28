@@ -1,11 +1,13 @@
 <!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>이번 주 할 일 · 주간보고</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css">
-<script src="common.js"></script>
+<script src="common.js?v=3"></script>
 <style>body{font-family:'Pretendard','맑은 고딕',sans-serif}</style>
 </head><body><div class="page"><div id="nav"></div><div class="page-wrapper"><div class="container-xl py-3">
-<div class="page-header mb-3 d-flex align-items-center gap-2 flex-wrap">
+<div class="page-header mb-3 d-flex flex-row align-items-center gap-2 flex-wrap">
  <div class="me-auto"><h2 class="page-title" id="ttl">이번 주 할 일</h2><div class="text-secondary small" id="sub"></div></div>
+ <button class="btn" id="undo" hidden>자동 전환 되돌리기</button>
+ <button class="btn btn-primary" id="copyAll">전체 복사</button>
  <button class="btn" id="addGroup">+ 업무 묶음 추가</button>
 </div>
 <div class="card mb-3"><div class="card-body d-flex gap-2 flex-wrap align-items-center">
@@ -15,10 +17,16 @@
  <button class="btn btn-primary" id="qAdd">추가</button>
 </div></div>
 <div class="row row-cards" id="groups">불러오는 중…</div>
+<div class="card mt-3"><div class="card-header"><h3 class="card-title" id="nttl">차주 할 일</h3></div><div class="card-body">
+ <div class="d-flex gap-2 flex-wrap mb-2"><select class="form-select w-auto" id="nGroup" aria-label="업무 묶음"></select>
+ <input class="form-control" style="flex:1;min-width:220px" id="nText" placeholder="다음 주에 할 일 (Enter로 추가)"><button class="btn btn-primary" id="nAdd">추가</button></div>
+ <div id="next"></div></div></div>
+<details class="card mt-3" id="lastBox" hidden><summary class="card-header" id="lttl"></summary><div class="card-body" id="last"></div></details>
 <style>
 .item{border-top:1px solid #e6e8eb;padding:10px 0}.item:first-child{border-top:0}
 .item .t{font-weight:600;outline:none}.item .dt{color:#667382;font-size:13px;outline:none}
 .memo{font-size:13px;color:#384250;padding-left:4px}.memo b{color:#667382;font-weight:500;margin-right:6px}
+.x,.btn{user-select:none;-webkit-user-select:none}
 .memo .x{border:0;background:none;color:#adb5bd;cursor:pointer}
 .st-예정{background:#e9ecef}.st-진행중{background:#fff3bf}.st-완료{background:#d3f9d8}.st-미룸{background:#ffe3e3}
 [contenteditable]:empty:before{content:attr(data-ph);color:#adb5bd}
@@ -28,11 +36,39 @@ nav('todo.html');
 const STS=['예정','진행중','완료','미룸'];
 const today=()=>{const d=new Date();return (d.getMonth()+1)+'/'+d.getDate()+' ('+'일월화수목금토'[d.getDay()]+')'};
 const uid=()=>Math.random().toString(36).slice(2,9);
+// 한 주는 금요일~목요일(목요일 보고 다음 날 새 주 시작)
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const friday=(d=new Date())=>iso(new Date(d.getFullYear(),d.getMonth(),d.getDate()-(d.getDay()+2)%7));
+const label=(wk,add=0)=>{const[y,m,d]=wk.split('-').map(Number),f=n=>{const x=new Date(y,m-1,d+n);return (x.getMonth()+1)+'/'+x.getDate()};return f(add)+'~'+f(add+6)};
+// 새 주면 완료는 「지난주 완료」로, 나머지는 이월, 차주 할 일은 이번 주로. 바뀐 것이 있으면 true
+function roll(D,now){
+ D.next=D.next||[];
+ if(!D.wk){D.wk=now;D.week=label(now);return true}
+ if(D.wk>=now)return false;
+ const backup=JSON.parse(JSON.stringify({groups:D.groups,next:D.next,last:D.last||null}));
+ const done=[];
+ D.groups.forEach(g=>{g.items=g.items.filter(it=>{if(it.status!=='완료')return true;
+   done.push({group:g.title,title:it.title,detail:it.detail||'',memos:it.memos||[]});
+   if(!it.repeat)return false;it.status='예정';it.memos=[];return true})});
+ D.next.forEach(n=>{const t=n.group||'기타';let g=D.groups.find(x=>x.title===t);if(!g){g={title:t,items:[]};D.groups.push(g)}
+   g.items.push({id:n.id,title:n.title,detail:'',status:'예정',memos:[]})});
+ D.last={week:label(D.wk),items:done};D.backup=backup;D.next=[];D.wk=now;D.week=label(now);D.basedOn='';return true;
+}
+function asText(){
+ const memo=m=>'\n    · '+m.d+' '+m.t;
+ let t='이번 주 할 일 ('+label(D.wk)+')';
+ D.groups.forEach(g=>{if(!g.items.length)return;t+='\n\n['+g.title+']';g.items.forEach(it=>{t+='\n- ('+it.status+') '+it.title+(it.detail?' / '+it.detail:'')+(it.memos||[]).map(memo).join('')})});
+ if(D.next.length)t+='\n\n차주 할 일 ('+label(D.wk,7)+')'+D.next.map(n=>'\n- '+(n.group?'['+n.group+'] ':'')+n.title).join('');
+ return t;
+}
+async function copyText(t){try{await navigator.clipboard.writeText(t);return true}catch(e){
+ const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();const ok=document.execCommand('copy');a.remove();return ok}}
 let S,D;
 function draw(){
- document.getElementById('ttl').textContent='이번 주 할 일'+(D.week?' · '+D.week:'');
- document.getElementById('sub').textContent=D.basedOn?D.basedOn+' 보고의 차주 계획에서 만듦':'';
+ document.getElementById('ttl').textContent='이번 주 할 일 · '+label(D.wk);
+ document.getElementById('sub').textContent=(D.basedOn?D.basedOn+' 보고의 차주 계획에서 만듦 · ':'')+'매주 금요일에 자동으로 새 주로 넘어갑니다';
  document.getElementById('qGroup').innerHTML=D.groups.map((g,i)=>`<option value="${i}">${esc(g.title)}</option>`).join('');
+ document.getElementById('nGroup').innerHTML=D.groups.map(g=>`<option>${esc(g.title)}</option>`).join('')||'<option>기타</option>';
  document.getElementById('groups').innerHTML=D.groups.map((g,gi)=>`
  <div class="col-lg-6"><div class="card"><div class="card-header">
   <h3 class="card-title" contenteditable data-g="${gi}" data-f="title">${esc(g.title)}</h3>
@@ -42,10 +78,17 @@ function draw(){
     <select class="form-select form-select-sm w-auto st-${it.status}" data-g="${gi}" data-i="${ii}">${STS.map(s=>`<option${s===it.status?' selected':''}>${s}</option>`).join('')}</select>
     <div class="flex-fill"><div class="t" contenteditable data-g="${gi}" data-i="${ii}" data-f="title" data-ph="할 일">${esc(it.title)}</div>
      <div class="dt" contenteditable data-g="${gi}" data-i="${ii}" data-f="detail" data-ph="세부·일정·협업자">${esc(it.detail||'')}</div></div>
+    <button class="btn btn-sm ${it.repeat?'btn-primary':'btn-ghost-secondary'}" data-rep="${gi}/${ii}" aria-pressed="${!!it.repeat}" title="완료해도 다음 주에 다시 생깁니다">매주</button>
     <button class="btn btn-sm btn-ghost-danger" data-del="${gi}/${ii}" title="지우기">✕</button></div>
-    ${(it.memos||[]).map((m,mi)=>`<div class="memo"><b>${esc(m.d)}</b>${esc(m.t)} <button class="x" data-dm="${gi}/${ii}/${mi}">✕</button></div>`).join('')}
+    ${(it.memos||[]).map((m,mi)=>`<div class="memo"><b>${esc(m.d)}</b> ${esc(m.t)} <button class="x" data-dm="${gi}/${ii}/${mi}">✕</button></div>`).join('')}
     <input class="form-control form-control-sm mt-1" data-memo="${gi}/${ii}" placeholder="메모 추가 (Enter)">
    </div>`).join('')||'<div class="text-secondary py-2">할 일이 없습니다.</div>'}</div></div></div>`).join('');
+ document.getElementById('nttl').textContent='차주 할 일 · '+label(D.wk,7);
+ document.getElementById('next').innerHTML=D.next.map((n,i)=>`<div class="item d-flex gap-2"><div class="flex-fill"><span class="text-secondary">${esc(n.group)}</span> ${esc(n.title)}</div><button class="btn btn-sm btn-ghost-danger" data-dn="${i}" title="지우기">✕</button></div>`).join('')||'<div class="text-secondary">적어 두면 금요일에 이번 주 할 일로 옮겨집니다.</div>';
+ document.getElementById('undo').hidden=!D.backup;
+ const L=D.last;document.getElementById('lastBox').hidden=!L;
+ if(L){document.getElementById('lttl').textContent='지난주 완료 · '+L.week+' ('+L.items.length+'건)';
+  document.getElementById('last').innerHTML=L.items.map(it=>`<div class="item"><span class="text-secondary">${esc(it.group)}</span> <b>${esc(it.title)}</b> <span class="dt">${esc(it.detail)}</span>${it.memos.map(m=>`<div class="memo"><b>${esc(m.d)}</b> ${esc(m.t)}</div>`).join('')}</div>`).join('')||'완료한 일이 없습니다.'}
 }
 function edited(){S.later()}
 document.addEventListener('input',e=>{const el=e.target;if(!el.isContentEditable||el.dataset.g===undefined)return;
@@ -55,16 +98,34 @@ document.addEventListener('change',e=>{const el=e.target;if(el.tagName!=='SELECT
 document.addEventListener('keydown',e=>{const el=e.target;if(e.key!=='Enter'||e.isComposing)return;
  if(el.dataset.memo){const[g,i]=el.dataset.memo.split('/').map(Number);const t=el.value.trim();if(!t)return;
   const it=D.groups[g].items[i];(it.memos=it.memos||[]).push({d:today(),t});draw();edited()}
+ else if(el.id==='nText'){e.preventDefault();document.getElementById('nAdd').click()}
  else if(el.id==='qText'){e.preventDefault();document.getElementById('qAdd').click()}
  else if(el.isContentEditable){e.preventDefault();el.blur()}});
-document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!D)return;
  if(b.dataset.additem!==undefined){D.groups[+b.dataset.additem].items.push({id:uid(),title:'',detail:'',status:'예정',memos:[]});draw();edited()}
- else if(b.dataset.del){const[g,i]=b.dataset.del.split('/').map(Number);if(!confirm('이 할 일을 지울까요?'))return;D.groups[g].items.splice(i,1);draw();edited()}
+ else if(b.dataset.del){const[g,i]=b.dataset.del.split('/').map(Number);const it=D.groups[g].items[i];if(!await ask('이 할 일을 지울까요?',{yes:'지우기'}))return;const k=D.groups[g].items.indexOf(it);if(k<0)return;D.groups[g].items.splice(k,1);draw();edited()}
  else if(b.dataset.dm){const[g,i,m]=b.dataset.dm.split('/').map(Number);D.groups[g].items[i].memos.splice(m,1);draw();edited()}
- else if(b.id==='addGroup'){const t=prompt('업무 묶음 이름');if(!t)return;D.groups.push({title:t,items:[]});draw();edited()}
+ else if(b.dataset.rep){const[g,i]=b.dataset.rep.split('/').map(Number),it=D.groups[g].items[i];it.repeat=!it.repeat;draw();edited()}
+ else if(b.dataset.dn){D.next.splice(+b.dataset.dn,1);draw();edited()}
+ else if(b.id==='nAdd'){const q=document.getElementById('nText'),t=q.value.trim(),sel=document.getElementById('nGroup'),v=sel.value;if(!t)return;D.next.push({id:uid(),group:v,title:t});q.value='';draw();sel.value=v;q.focus();edited()}
+ else if(b.id==='copyAll'){const ok=await copyText(asText());b.textContent=ok?'복사됨':'복사 실패';setTimeout(()=>b.textContent='전체 복사',1500)}
+ else if(b.id==='undo'){if(!await ask('이번 주로 넘어가기 직전 내용으로 되돌릴까요?\n그 뒤에 고친 내용은 사라집니다.',{yes:'되돌리기'}))return;
+  const k=D.backup;D.groups=k.groups;D.next=k.next;if(k.last)D.last=k.last;else delete D.last;delete D.backup;draw();edited()}
+ else if(b.id==='addGroup'){const t=await ask('업무 묶음 이름',{input:'text'});if(!t)return;D.groups.push({title:t,items:[]});draw();edited()}
  else if(b.id==='qAdd'){const q=document.getElementById('qText'),t=q.value.trim();if(!t)return;const g=D.groups[+document.getElementById('qGroup').value];
   if(!g)return;(g.notes=g.notes||[]);let it=g.items.find(x=>x.id==='_memo');if(!it){it={id:'_memo',title:'기타 메모',detail:'',status:'진행중',memos:[]};g.items.push(it)}
   it.memos.push({d:today(),t});q.value='';draw();edited()}});
-(async()=>{S=Store('todo',status);D=await S.load();if(!D){D={week:'',basedOn:'',groups:[]};S.data=D}else S.data=D;draw()})().catch(e=>status('오류: '+e.message));
+(async()=>{S=Store('todo',status);
+ for(let n=0;;n++){
+  const d=await S.load()||{week:'',basedOn:'',groups:[]};S.data=d;
+  if(roll(d,friday())){status('저장 중…');
+   const r=await api({action:'save',key:'todo',data:JSON.stringify(d),baseVersion:S.version});
+   if(r.conflict&&n<3)continue; // 다른 사람이 먼저 넘겼으면 그 내용을 다시 불러온다
+   if(!r.ok)throw new Error(r.error||'새 주로 넘기지 못했습니다. 새로고침해 주세요');
+   S.version=r.version;status('저장됨 · '+r.savedAt)}
+  D=d;draw();break}
+})().catch(e=>{status('오류: '+e.message);document.getElementById('groups').textContent=e.message});
+// 창을 켜 둔 채 금요일이 되면 돌아왔을 때 새로 불러온다
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&D&&!S.dirty&&D.wk<friday())location.reload()});
 </script>
 </div></div></div></body></html>

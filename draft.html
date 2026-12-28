@@ -1,7 +1,7 @@
 <!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>이번 주 보고 만들기 · 주간보고</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0/dist/css/tabler.min.css">
-<script src="common.js"></script>
+<script src="common.js?v=3"></script>
 <style>body{font-family:'Pretendard','맑은 고딕',sans-serif}</style>
 </head><body><div class="page"><div id="nav"></div><div class="page-wrapper"><div class="container-xl py-3">
 <div class="page-header mb-3 d-flex align-items-center gap-2 flex-wrap">
@@ -18,8 +18,8 @@ nav('draft.html');
  document.getElementById('ttl').textContent='이번 주 보고 만들기'+(r.title?' · '+r.title:'');
  renderReport(document.getElementById('rep'),r,{editable:true,copy:true,onEdit:d.later});
  document.getElementById('fin').onclick=async()=>{
-  if(!r.date){alert('초안에 날짜가 없습니다.');return}
-  if(!confirm(r.title+'\n이 내용을 「지난 보고」에 보관하고 「최신 보고」로 올릴까요?'))return;
+  if(!r.date){ask('초안에 날짜가 없습니다.');return}
+  if(!await ask(r.title+'\n이 내용을 「지난 보고」에 보관하고 「최신 보고」로 올릴까요?'))return;
   if(d.dirty)await d.save();
   const a=Store('archive',status);const list=(await a.load())||[];
   const i=list.findIndex(x=>x.date===r.date);const copy=JSON.parse(JSON.stringify(r));

@@ -27,18 +27,48 @@ async function apiLocal(q) {
   localStorage.setItem(k, JSON.stringify({ data: q.data, version: cur.version + 1, savedAt: now }));
   return { ok: true, version: cur.version + 1, savedAt: now };
 }
+// 페이지 안에 그리는 물음 창 (앱 안 브라우저는 prompt·confirm·alert 창이 안 뜬다)
+// input: 'text' | 'password' | 없음(확인/취소만). 입력이면 글자 또는 null, 아니면 true/false
+function ask(msg, opt = {}) {
+  return new Promise(done => {
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px;font-family:"맑은 고딕",sans-serif';
+    d.innerHTML = `<form role="dialog" aria-modal="true" style="background:#fff;color:#1f2937;border-radius:10px;padding:20px;width:100%;max-width:360px;box-shadow:0 10px 40px rgba(0,0,0,.3)">
+      <div style="white-space:pre-line;font-weight:600;margin-bottom:12px">${esc(msg)}</div>
+      ${opt.error ? `<div style="color:#c92a2a;font-size:13px;margin-bottom:8px">${esc(opt.error)}</div>` : ''}
+      ${opt.input ? `<input type="${opt.input}" aria-label="${esc(msg)}" autocomplete="${opt.input === 'password' ? 'current-password' : 'off'}" style="width:100%;box-sizing:border-box;padding:9px 10px;border:1px solid #adb5bd;border-radius:6px;font-size:16px;margin-bottom:14px;background:#fff;color:#000">` : ''}
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" data-no style="padding:8px 14px;border:1px solid #ced4da;border-radius:6px;background:#fff;color:#1f2937">${esc(opt.no || '취소')}</button>
+        <button type="submit" style="padding:8px 14px;border:0;border-radius:6px;background:#206bc4;color:#fff">${esc(opt.yes || '확인')}</button>
+      </div></form>`;
+    const inp = d.querySelector('input');
+    const end = ok => { d.remove(); done(opt.input ? (ok ? inp.value.trim() || null : null) : ok); };
+    d.querySelector('form').onsubmit = e => { e.preventDefault(); end(true); };
+    d.querySelector('[data-no]').onclick = () => end(false);
+    d.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') end(false); });
+    document.body.appendChild(d);
+    (inp || d.querySelector('[type=submit]')).focus();
+  });
+}
+let pwAsk = null; // 여러 칸을 한꺼번에 불러와도 비밀번호는 한 번만 묻는다
+function askPw(PW, error) {
+  return pwAsk = pwAsk || ask('DO마케팅 페이지 비밀번호', { input: 'password', error }).then(pw => {
+    pwAsk = null;
+    if (!pw) throw new Error('비밀번호가 필요합니다. 새로고침하면 다시 묻습니다');
+    sessionStorage.setItem(PW, pw); return pw;
+  }, e => { pwAsk = null; throw e; });
+}
 // 비밀번호: 기기마다 처음 한 번 묻고 이 브라우저에 기억한다
-async function api(body, retry) {
+async function api(body, error) {
   const PW = window.WR_PW || 'do_pw';
   if (window.WR_LOCAL || !API.startsWith('https')) return apiLocal(body);
   localStorage.removeItem(PW); let pw = sessionStorage.getItem(PW);
-  if (!pw) { pw = prompt('DO마케팅 페이지 비밀번호'); if (!pw) throw new Error('비밀번호가 필요합니다'); sessionStorage.setItem(PW, pw); }
+  if (!pw) pw = await askPw(PW, error);
   const r = await fetch(API, {
     method: 'POST', credentials: 'omit', redirect: 'follow',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ ...body, pw })
   }).then(r => r.json());
-  if (r.auth && !retry) { sessionStorage.removeItem(PW); alert(r.error); return api(body, true); }
-  if (r.auth) throw new Error(r.error);
+  if (r.auth) { if (sessionStorage.getItem(PW) === pw) sessionStorage.removeItem(PW); return api(body, r.error); }
   return r;
 }
 
@@ -60,8 +90,8 @@ function Store(key, onStatus) {
     const r = await api({ action: 'save', key, data: JSON.stringify(st.data), baseVersion: st.version, force: !!force });
     if (r.ok) { st.version = r.version; st.dirty = false; onStatus && onStatus('저장됨 · ' + r.savedAt); return true; }
     if (r.conflict) {
-      if (confirm('다른 곳에서 먼저 저장했습니다.\n확인: 지금 화면으로 덮어쓰기\n취소: 저장된 내용 다시 불러오기')) return st.save(true);
-      location.reload(); return false;
+      if (await ask('다른 곳에서 먼저 저장했습니다.', { yes: '지금 화면으로 덮어쓰기', no: '저장된 내용 불러오기' })) return st.save(true);
+      st.dirty = false; location.reload(); return false;
     }
     onStatus && onStatus('저장 실패: ' + (r.error || '')); return false;
   };
