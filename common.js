@@ -7,6 +7,13 @@ const SECS = [
   ['issue', '이슈'],
   ['etc', '기타<br>(휴가 및 인사관련)'],
 ];
+// 제105회차(2026-12-31)부터 바뀐 칸 이름. 그 전 보고는 옛 이름 그대로 보여 준다
+const NEW_FORM = '2026-12-31';
+const NEW_LAB = {
+  prev: '주요<br>통계<br>(결과)',
+  cur: '금주<br>진행중<br>업무<br>(일정 및 결과 중심)',
+};
+const secLabel = (k, lab, date) => (date >= NEW_FORM && NEW_LAB[k]) || lab;
 const PAGES = [
   ['index.html', '최신 보고'],
   ['todo.html', '이번 주 할 일'],
@@ -117,7 +124,7 @@ function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;
 // 보고서 한 회차를 다우오피스 보고 표처럼 그린다. editable이면 칸을 고칠 수 있다.
 function renderReport(el, rep, opt = {}) {
   const rows = SECS.map(([k, lab]) => `
-    <tr><th class="lab">${lab}</th>
+    <tr><th class="lab">${secLabel(k, lab, rep.date)}</th>
       <td><div class="cellbar">${opt.copy ? `<button class="btn btn-sm btn-outline-primary" data-copy="${k}">HTML 복사</button>` : ''}</div>
       <div class="paper" data-k="${k}"${opt.editable ? ' contenteditable="true" spellcheck="false"' : ''}>${(rep.sections || {})[k] || ''}</div></td></tr>`).join('');
   el.innerHTML = `<table class="report"><tbody>${rows}</tbody></table>`;
